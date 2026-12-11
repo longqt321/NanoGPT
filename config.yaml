@@ -20,11 +20,11 @@ model:
 train:
   batch_size: 64
   gradient_accumulation_steps: 2
-  max_iters: 100
+  max_iters: 3000
   learning_rate: 6.0e-4
   min_lr: 6.0e-5
-  warmup_iters: 50
-  lr_decay_iters: 1000
+  warmup_iters: 100
+  lr_decay_iters: 3000
   weight_decay: 0.1
   beta1: 0.9
   beta2: 0.95
