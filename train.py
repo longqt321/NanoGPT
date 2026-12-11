@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import torch
 import yaml
-from safetensors.torch import save_file
+from safetensors.torch import save_model
 from torch.utils.tensorboard import SummaryWriter
 
 from data import create_dataloaders
@@ -160,10 +160,10 @@ def main() -> None:
             val_loss = evaluate(model, val_loader, device, amp_ctx, eval_iters)
             writer.add_scalar("loss/val", val_loss, step)
             print(f"step {step:5d} | val_loss   {val_loss:.4f}")
-            save_file(model.state_dict(), ckpt_dir / "last.safetensors")
+            save_model(model, str(ckpt_dir / "last.safetensors"))
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
-                save_file(model.state_dict(), ckpt_dir / "best.safetensors")
+                save_model(model, str(ckpt_dir / "best.safetensors"))
 
     writer.close()
 

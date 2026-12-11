@@ -7,11 +7,10 @@ class LayerNorm(nn.Module):
 
     def __init__(self, ndim: int, bias: bool = False, eps: float = 1e-5) -> None:
         super().__init__()
-        raise NotImplementedError("Implement LayerNorm.__init__")
+        self.norm = nn.LayerNorm(ndim, eps=eps, bias=bias)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Input/output shape: (B, T, C)."""
-        raise NotImplementedError("Implement LayerNorm.forward")
+        return self.norm(x)
 
 
 class RMSNorm(nn.Module):
@@ -19,11 +18,10 @@ class RMSNorm(nn.Module):
 
     def __init__(self, ndim: int, eps: float = 1e-6) -> None:
         super().__init__()
-        raise NotImplementedError("Implement RMSNorm.__init__")
+        self.norm = nn.RMSNorm(ndim, eps=eps)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Input/output shape: (B, T, C)."""
-        raise NotImplementedError("Implement RMSNorm.forward")
+        return self.norm(x)
 
 
 NORM_REGISTRY: dict[str, type[nn.Module]] = {
