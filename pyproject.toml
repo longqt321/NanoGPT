@@ -1,0 +1,48 @@
+[project]
+name = "nanogpt"
+version = "0.1.0"
+description = "Minimal GPT implementation in PyTorch (CPU local, CUDA on Google Colab)"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "torch>=2.10,<2.12",
+    "numpy>=2.1,<2.3",
+    "tiktoken>=0.9",
+    "datasets>=3.0",
+    "transformers>=4.49",
+    "safetensors>=0.5",
+    "tensorboard>=2.18",
+    "pyyaml>=6.0",
+    "tqdm>=4.67",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.9",
+    "pytest>=8.3",
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = []
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
