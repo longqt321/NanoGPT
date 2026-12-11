@@ -1,19 +1,30 @@
 import argparse
 import re
 from pathlib import Path
+from typing import Any
 
-import tiktoken
 import torch
 import yaml
 from safetensors.torch import load_model
 
 from model import GPT, GPTConfig
+from prepare_data import load_encoder
+
+
+def build_special_tokens(enc: Any) -> dict[str, int]:
+    """Map tokenizer special-token ids to their literal strings."""
+    eot = enc.eot_token
+    if hasattr(enc, "decode"):
+        return {}
+    return {"<|endoftext|>": eot}
 
 
 @torch.no_grad()
 def stream_generate(
     model: GPT,
-    enc: tiktoken.Encoding,
+    encode: Any,
+    decode: Any,
+    eot: int,
     prompt: str,
     max_new_tokens: int,
     temperature: float,
@@ -21,9 +32,9 @@ def stream_generate(
     device: torch.device,
 ) -> str:
     """Generate tokens autoregressively and stream decoded text to stdout."""
-    ids = enc.encode_ordinary(prompt)
+    ids = encode(prompt)
     if not ids:
-        ids = [enc.eot_token]
+        ids = [eot]
     idx = torch.tensor([ids], dtype=torch.long, device=device)
     block_size = model.config.block_size
     generated: list[int] = []
@@ -44,14 +55,14 @@ def stream_generate(
             next_id = torch.multinomial(probs, num_samples=1)
 
         token = int(next_id.item())
-        if token == enc.eot_token:
+        if token == eot:
             break
         idx = torch.cat((idx, next_id), dim=1)
         generated.append(token)
-        print(enc.decode([token]), end="", flush=True)
+        print(decode([token]), end="", flush=True)
 
     print()
-    return enc.decode(generated)
+    return decode(generated)
 
 
 def highest_version(repo_id: str) -> int:
@@ -79,7 +90,7 @@ def main() -> None:
         "--hf-repo",
         type=str,
         default=None,
-        help="HF model repo; 'latest' (default when flag used) auto-detects highest -vNNN",
+        help="HF model repo; 'latest' auto-detects the highest -vNNN version",
     )
     parser.add_argument("--prompt", type=str, default=None, help="Run once and exit")
     parser.add_argument("--max-new-tokens", type=int, default=200)
@@ -109,9 +120,8 @@ def main() -> None:
         else:
             raise FileNotFoundError(
                 f"Checkpoint not found: {args.ckpt}\n"
-                "Download it from the machine that trained the model (on Colab: \n"
-                "  /content/NanoGPT/checkpoints/best.safetensors\n"
-                ") into ./checkpoints/, or pass --hf-repo <user/repo> to fetch it from the Hub."
+                "Copy best.safetensors from the training machine into ./checkpoints/,\n"
+                "or pass --hf-repo latest to fetch it from Hugging Face."
             )
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
@@ -121,13 +131,43 @@ def main() -> None:
     load_model(model, str(args.ckpt), device=str(device))
     model.eval()
 
-    enc = tiktoken.get_encoding(cfg["data"]["tokenizer"])
+    enc, _ = load_encoder(cfg["data"])
+    if cfg["data"]["tokenizer"] == "custom":
+        from tokenizers import Tokenizer
+
+        tok = Tokenizer.from_file(str(cfg["data"]["tokenizer_path"]))
+
+        def encode(text: str) -> list[int]:
+            return tok.encode(text).ids
+
+        def decode(ids: list[int]) -> str:
+            return tok.decode(ids)
+
+    else:
+        import tiktoken
+
+        gpt2 = tiktoken.get_encoding(cfg["data"]["tokenizer"])
+
+        def encode(text: str) -> list[int]:
+            return gpt2.encode_ordinary(text)
+
+        def decode(ids: list[int]) -> str:
+            return gpt2.decode(ids)
+
     print(f"Loaded {args.ckpt} on {device}", flush=True)
 
     if args.prompt is not None:
         print(args.prompt, end="", flush=True)
         stream_generate(
-            model, enc, args.prompt, args.max_new_tokens, args.temperature, args.top_k, device
+            model,
+            encode,
+            decode,
+            enc.eot_token,
+            args.prompt,
+            args.max_new_tokens,
+            args.temperature,
+            args.top_k,
+            device,
         )
         return
 
@@ -142,7 +182,15 @@ def main() -> None:
             break
         print(prompt, end="", flush=True)
         stream_generate(
-            model, enc, prompt, args.max_new_tokens, args.temperature, args.top_k, device
+            model,
+            encode,
+            decode,
+            enc.eot_token,
+            prompt,
+            args.max_new_tokens,
+            args.temperature,
+            args.top_k,
+            device,
         )
 
 

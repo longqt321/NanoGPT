@@ -1,23 +1,26 @@
 data:
   dataset_name: roneneldan/TinyStories
-  tokenizer: gpt2
-  data_dir: data/tinystories
-  hf_cache_repo: longqt321/tinystories-gpt2-tokens
+  tokenizer: custom
+  tokenizer_path: tokenizer/tokenizer.json
+  data_dir: data/tinystories-small
+  hf_cache_repo: longqt321/tinystories-bpe16k-tokens
+  vocab_size: 16384
   seed: 42
 
 model:
   block_size: 256
-  vocab_size: 50304
+  vocab_size: 16384
   n_layer: 4
   n_head: 4
   n_embd: 256
   dropout: 0.1
   bias: false
+  emb_dim: 64
 
 train:
   batch_size: 64
   gradient_accumulation_steps: 2
-  max_iters: 1000
+  max_iters: 100
   learning_rate: 6.0e-4
   min_lr: 6.0e-5
   warmup_iters: 50

@@ -22,15 +22,53 @@ class GPTConfig:
     attn_type: str = "mha"  # "mha" | "gqa"
     n_kv_head: int | None = None
     mlp_type: str = "swiglu"  # "gelu" | "swiglu"
+    emb_dim: int = 0  # 0 = plain embedding; >0 = factorized (V x emb_dim -> n_embd)
+
+
+class FactorizedEmbedding(nn.Module):
+    """ALBERT-style factorized embedding: V x emb_dim lookup + emb_dim -> C projection."""
+
+    def __init__(self, vocab_size: int, emb_dim: int, n_embd: int) -> None:
+        super().__init__()
+        self.token = nn.Embedding(vocab_size, emb_dim)
+        self.proj = nn.Linear(emb_dim, n_embd, bias=False)
+
+    def forward(self, ids: torch.Tensor) -> torch.Tensor:
+        return self.proj(self.token(ids))
+
+
+class TiedFactorizedHead(nn.Module):
+    """Output head that reuses the factorized embedding weights (no extra parameters).
+
+    logits = (h @ proj.W^T) @ token.W^T
+    """
+
+    def __init__(self, embedding: FactorizedEmbedding) -> None:
+        super().__init__()
+        self.embedding = embedding
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        hidden = F.linear(x, self.embedding.proj.weight.T)
+        return F.linear(hidden, self.embedding.token.weight)
 
 
 class GPT(nn.Module):
-    """Compact, modern GPT assembled from `modules/`."""
+    """Compact GPT with optional factorized embedding and tied output head."""
 
     def __init__(self, config: GPTConfig) -> None:
         super().__init__()
         self.config = config
-        self.wte = nn.Embedding(config.vocab_size, config.n_embd)
+
+        if config.emb_dim > 0:
+            self.wte: nn.Module = FactorizedEmbedding(
+                config.vocab_size, config.emb_dim, config.n_embd
+            )
+            self.lm_head: nn.Module = TiedFactorizedHead(self.wte)  # type: ignore[arg-type]
+        else:
+            self.wte = nn.Embedding(config.vocab_size, config.n_embd)
+            self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
+            self.lm_head.weight = self.wte.weight  # weight tying
+
         pos_enc = build_pos_encoding(
             pos_type=config.pos_type,
             block_size=config.block_size,
@@ -59,8 +97,6 @@ class GPT(nn.Module):
             ]
         )
         self.ln_f = build_norm(config.norm_type, ndim=config.n_embd, bias=config.bias)
-        self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
-        self.wte.weight = self.lm_head.weight
 
         self.apply(self._init_weights)
         for name, param in self.named_parameters():

@@ -10,12 +10,36 @@ import yaml
 from datasets import load_dataset
 from huggingface_hub import HfApi, hf_hub_download
 from huggingface_hub.utils import EntryNotFoundError, RepositoryNotFoundError
+from tokenizers import Tokenizer
 from tqdm import tqdm
+
+
+def load_encoder(cfg: dict[str, Any]) -> tuple[Any, int]:
+    """Return an encoder object with encode_batch(), eot_token, and vocab size."""
+    if cfg["tokenizer"] == "custom":
+        path = Path(cfg["tokenizer_path"])
+        if not path.exists():
+            raise FileNotFoundError(f"Missing {path}. Run `python train_tokenizer.py` first.")
+        tok = Tokenizer.from_file(str(path))
+        vocab_size = tok.get_vocab_size(with_added_tokens=True)
+        eot = tok.token_to_id("<|endoftext|>")
+        if eot is None:
+            raise ValueError("Tokenizer is missing <|endoftext|> special token")
+
+        class Enc:
+            encode_batch = staticmethod(lambda texts: [e.ids for e in tok.encode_batch(texts)])
+
+        enc = Enc()
+        enc.eot_token = eot  # type: ignore[attr-defined]
+        return enc, vocab_size
+
+    enc = tiktoken.get_encoding(cfg["tokenizer"])
+    return enc, max(enc.n_vocab, int(cfg.get("vocab_size", enc.n_vocab)))
 
 
 def write_split_bin(
     texts: Iterable[Any],
-    enc: tiktoken.Encoding,
+    enc: Any,
     out_path: Path,
     total_examples: int | None = None,
     batch_size: int = 2048,
@@ -28,12 +52,17 @@ def write_split_bin(
     total_tokens = 0
     flush_size = 1_000_000
 
+    def encode(texts: list[str]) -> list[list[int]]:
+        if hasattr(enc, "encode_ordinary_batch"):
+            return enc.encode_ordinary_batch(texts, num_threads=num_threads)
+        return enc.encode_batch(texts)
+
     with out_path.open("wb") as f:
         for row in tqdm(texts, total=total_examples, desc=f"Tokenizing -> {out_path.name}"):
             batch.append(row["text"] if isinstance(row, Mapping) else str(row))
             if len(batch) < batch_size:
                 continue
-            for ids in enc.encode_ordinary_batch(batch, num_threads=num_threads):
+            for ids in encode(batch):
                 ids.append(eot)
                 buffer.extend(ids)
             batch.clear()
@@ -44,7 +73,7 @@ def write_split_bin(
                 buffer.clear()
 
         if batch:
-            for ids in enc.encode_ordinary_batch(batch, num_threads=num_threads):
+            for ids in encode(batch):
                 ids.append(eot)
                 buffer.extend(ids)
         if buffer:
@@ -94,7 +123,6 @@ def main() -> None:
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))["data"]
     dataset_name: str = cfg["dataset_name"]
-    tokenizer_name: str = cfg["tokenizer"]
     data_dir = Path(cfg["data_dir"])
     cache_repo: str | None = cfg.get("hf_cache_repo")
     seed: int = int(cfg["seed"])
@@ -109,7 +137,8 @@ def main() -> None:
     ):
         return
 
-    enc = tiktoken.get_encoding(tokenizer_name)
+    enc, vocab_size = load_encoder(cfg)
+    print(f"Tokenizer vocab size: {vocab_size:,}", flush=True)
     ds = load_dataset(dataset_name)
     if "validation" not in ds:
         split = ds["train"].train_test_split(test_size=0.01, seed=seed, shuffle=True)
