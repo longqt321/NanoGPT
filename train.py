@@ -83,10 +83,13 @@ def main() -> None:
     use_cuda = device.type == "cuda"
     if use_cuda:
         torch.set_float32_matmul_precision("high")
+    use_bf16 = (
+        use_cuda
+        and torch.cuda.is_bf16_supported()
+        and torch.cuda.get_device_capability(device)[0] >= 8
+    )
     amp_dtype = (
-        torch.bfloat16
-        if use_cuda and torch.cuda.is_bf16_supported()
-        else (torch.float16 if use_cuda else torch.float32)
+        torch.bfloat16 if use_bf16 else (torch.float16 if use_cuda else torch.float32)
     )
     amp_ctx: AbstractContextManager[Any] = (
         torch.autocast("cuda", dtype=amp_dtype) if use_cuda else nullcontext()
