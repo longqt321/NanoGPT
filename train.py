@@ -156,11 +156,13 @@ def main() -> None:
             writer.add_scalar("lr", lr, step)
             if tok_sec > 0:
                 writer.add_scalar("perf/tokens_per_sec", tok_sec, step)
+            writer.flush()
             print(f"step {step:5d} | train_loss {accum_loss:.4f} | lr {lr:.2e}", flush=True)
 
         if step > 0 and (step % eval_interval == 0 or step == max_iters - 1):
             val_loss = evaluate(model, val_loader, device, amp_ctx, eval_iters)
             writer.add_scalar("loss/val", val_loss, step)
+            writer.flush()
             print(f"step {step:5d} | val_loss   {val_loss:.4f}", flush=True)
             save_model(model, str(ckpt_dir / "last.safetensors"))
             if val_loss < best_val_loss:
