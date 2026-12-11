@@ -15,19 +15,19 @@ model:
   bias: false
 
 train:
-  batch_size: 32
-  gradient_accumulation_steps: 4
-  max_iters: 5000
+  batch_size: 64
+  gradient_accumulation_steps: 2
+  max_iters: 1000
   learning_rate: 6.0e-4
   min_lr: 6.0e-5
-  warmup_iters: 200
-  lr_decay_iters: 5000
+  warmup_iters: 50
+  lr_decay_iters: 1000
   weight_decay: 0.1
   beta1: 0.9
   beta2: 0.95
   grad_clip: 1.0
-  eval_interval: 250
-  eval_iters: 50
+  eval_interval: 100
+  eval_iters: 20
   log_interval: 10
   log_dir: runs
   checkpoint_dir: checkpoints

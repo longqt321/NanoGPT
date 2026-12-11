@@ -81,6 +81,8 @@ def main() -> None:
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_cuda = device.type == "cuda"
+    if use_cuda:
+        torch.set_float32_matmul_precision("high")
     amp_dtype = (
         torch.bfloat16
         if use_cuda and torch.cuda.is_bf16_supported()
@@ -99,10 +101,11 @@ def main() -> None:
         pin_memory=use_cuda,
     )
 
-    model = GPT(GPTConfig(**model_cfg)).to(device)
-    n_params = sum(p.numel() for p in model.parameters()) / 1e6
+    raw_model = GPT(GPTConfig(**model_cfg)).to(device)
+    n_params = sum(p.numel() for p in raw_model.parameters()) / 1e6
     print(f"Device: {device} ({amp_dtype}) | Params: {n_params:.2f}M", flush=True)
-    optimizer = configure_optimizer(model, train_cfg)
+    model: Any = torch.compile(raw_model) if use_cuda else raw_model
+    optimizer = configure_optimizer(raw_model, train_cfg)
 
     ckpt_dir = Path(train_cfg["checkpoint_dir"])
     ckpt_dir.mkdir(parents=True, exist_ok=True)
@@ -164,10 +167,10 @@ def main() -> None:
             writer.add_scalar("loss/val", val_loss, step)
             writer.flush()
             print(f"step {step:5d} | val_loss   {val_loss:.4f}", flush=True)
-            save_model(model, str(ckpt_dir / "last.safetensors"))
+            save_model(raw_model, str(ckpt_dir / "last.safetensors"))
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
-                save_model(model, str(ckpt_dir / "best.safetensors"))
+                save_model(raw_model, str(ckpt_dir / "best.safetensors"))
 
     writer.close()
 
