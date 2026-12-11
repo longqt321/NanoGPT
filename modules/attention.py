@@ -1,10 +1,39 @@
+import math
+
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
+
+
+def _pure_dropout(x: torch.Tensor, p: float, training: bool) -> torch.Tensor:
+    if not training or p <= 0.0:
+        return x
+    keep_prob = 1.0 - p
+    mask = (torch.rand_like(x) < keep_prob).to(x.dtype) / keep_prob
+    return x * mask
+
+
+def _causal_sdpa_pure(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    causal_mask: torch.Tensor,
+    dropout_p: float,
+    training: bool,
+) -> torch.Tensor:
+    """Explicit scaled dot-product attention with causal mask (no F.sdpa)."""
+    t = q.size(-2)
+    scale = 1.0 / math.sqrt(q.size(-1))
+    scores = (q @ k.transpose(-2, -1)) * scale
+    scores = scores.masked_fill(causal_mask[:, :, :t, :t] == 0, float("-inf"))
+    attn = torch.softmax(scores.float(), dim=-1).to(q.dtype)
+    attn = _pure_dropout(attn, dropout_p, training)
+    return attn @ v
 
 
 class CausalSelfAttention(nn.Module):
-    """Multi-Head Causal Self-Attention (MHA) using PyTorch SDPA / FlashAttention."""
+    """Pure PyTorch Multi-Head Causal Self-Attention (MHA)."""
+
+    causal_mask: torch.Tensor
 
     def __init__(
         self,
@@ -24,7 +53,8 @@ class CausalSelfAttention(nn.Module):
 
         self.c_attn = nn.Linear(n_embd, 3 * n_embd, bias=bias)
         self.c_proj = nn.Linear(n_embd, n_embd, bias=bias)
-        self.resid_dropout = nn.Dropout(dropout)
+        mask = torch.tril(torch.ones(block_size, block_size)).view(1, 1, block_size, block_size)
+        self.register_buffer("causal_mask", mask, persistent=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         b, t, c = x.shape
@@ -36,19 +66,15 @@ class CausalSelfAttention(nn.Module):
         if self.rope is not None:
             q, k = self.rope(q, k)
 
-        y = F.scaled_dot_product_attention(
-            q,
-            k,
-            v,
-            dropout_p=self.dropout if self.training else 0.0,
-            is_causal=True,
-        )
+        y = _causal_sdpa_pure(q, k, v, self.causal_mask, self.dropout, self.training)
         y = y.transpose(1, 2).contiguous().view(b, t, c)
-        return self.resid_dropout(self.c_proj(y))
+        return _pure_dropout(self.c_proj(y), self.dropout, self.training)
 
 
 class GroupedQueryAttention(nn.Module):
-    """Grouped-Query Attention (GQA) with fewer KV heads than Q heads."""
+    """Pure PyTorch Grouped-Query Attention (GQA)."""
+
+    causal_mask: torch.Tensor
 
     def __init__(
         self,
@@ -73,7 +99,8 @@ class GroupedQueryAttention(nn.Module):
         self.q_proj = nn.Linear(n_embd, n_head * self.head_dim, bias=bias)
         self.kv_proj = nn.Linear(n_embd, 2 * n_kv_head * self.head_dim, bias=bias)
         self.c_proj = nn.Linear(n_embd, n_embd, bias=bias)
-        self.resid_dropout = nn.Dropout(dropout)
+        mask = torch.tril(torch.ones(block_size, block_size)).view(1, 1, block_size, block_size)
+        self.register_buffer("causal_mask", mask, persistent=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         b, t, c = x.shape
@@ -89,15 +116,9 @@ class GroupedQueryAttention(nn.Module):
             k = k.repeat_interleave(self.n_rep, dim=1)
             v = v.repeat_interleave(self.n_rep, dim=1)
 
-        y = F.scaled_dot_product_attention(
-            q,
-            k,
-            v,
-            dropout_p=self.dropout if self.training else 0.0,
-            is_causal=True,
-        )
+        y = _causal_sdpa_pure(q, k, v, self.causal_mask, self.dropout, self.training)
         y = y.transpose(1, 2).contiguous().view(b, t, c)
-        return self.resid_dropout(self.c_proj(y))
+        return _pure_dropout(self.c_proj(y), self.dropout, self.training)
 
 
 ATTN_REGISTRY: dict[str, type[nn.Module]] = {

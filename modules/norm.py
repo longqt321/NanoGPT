@@ -3,25 +3,37 @@ import torch.nn as nn
 
 
 class LayerNorm(nn.Module):
-    """Standard LayerNorm with optional bias."""
+    """Pure PyTorch LayerNorm with optional bias."""
 
     def __init__(self, ndim: int, bias: bool = False, eps: float = 1e-5) -> None:
         super().__init__()
-        self.norm = nn.LayerNorm(ndim, eps=eps, bias=bias)
+        self.eps = eps
+        self.weight = nn.Parameter(torch.ones(ndim))
+        self.bias = nn.Parameter(torch.zeros(ndim)) if bias else None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.norm(x)
+        x_fp32 = x.float()
+        mean = x_fp32.mean(dim=-1, keepdim=True)
+        var = ((x_fp32 - mean) ** 2).mean(dim=-1, keepdim=True)
+        normed = ((x_fp32 - mean) * torch.rsqrt(var + self.eps)).to(x.dtype)
+        out = normed * self.weight
+        if self.bias is not None:
+            out = out + self.bias
+        return out
 
 
 class RMSNorm(nn.Module):
-    """Root Mean Square Layer Normalization (used in LLaMA/Qwen)."""
+    """Pure PyTorch Root Mean Square Layer Normalization (LLaMA/Qwen style)."""
 
     def __init__(self, ndim: int, eps: float = 1e-6) -> None:
         super().__init__()
-        self.norm = nn.RMSNorm(ndim, eps=eps)
+        self.eps = eps
+        self.weight = nn.Parameter(torch.ones(ndim))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.norm(x)
+        x_fp32 = x.float()
+        inv_rms = torch.rsqrt(x_fp32.pow(2).mean(dim=-1, keepdim=True) + self.eps)
+        return (x_fp32 * inv_rms).to(x.dtype) * self.weight
 
 
 NORM_REGISTRY: dict[str, type[nn.Module]] = {
