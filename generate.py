@@ -1,4 +1,5 @@
 import argparse
+import re
 from pathlib import Path
 
 import tiktoken
@@ -53,6 +54,23 @@ def stream_generate(
     return enc.decode(generated)
 
 
+def highest_version(repo_id: str) -> int:
+    """Return the highest NNN among sibling repos named <repo_id>-vNNN (0 if none)."""
+    from huggingface_hub import HfApi
+
+    author, name = repo_id.split("/", 1)
+    highest = 0
+    for model in HfApi().list_models(author=author, search=name):
+        match = re.fullmatch(rf"{re.escape(name)}-v(\d+)", model.id.split("/")[-1])
+        if match:
+            highest = max(highest, int(match.group(1)))
+    return highest
+
+
+def versioned_repo_id(repo_id: str, version: int) -> str:
+    return f"{repo_id}-v{version:03d}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Interactive text generation with trained NanoGPT")
     parser.add_argument("--config", type=Path, default=Path("config.yaml"))
@@ -61,7 +79,7 @@ def main() -> None:
         "--hf-repo",
         type=str,
         default=None,
-        help="Optional HF model repo to download the checkpoint from if missing",
+        help="HF model repo; 'latest' (default when flag used) auto-detects highest -vNNN",
     )
     parser.add_argument("--prompt", type=str, default=None, help="Run once and exit")
     parser.add_argument("--max-new-tokens", type=int, default=200)
@@ -70,14 +88,20 @@ def main() -> None:
     args = parser.parse_args()
 
     if not args.ckpt.exists():
-        if args.hf_repo:
+        if args.hf_repo is not None:
             from huggingface_hub import hf_hub_download
 
+            hf_repo = "longqt321/nanogpt-tinystories" if args.hf_repo == "latest" else args.hf_repo
+            if args.hf_repo == "latest":
+                latest = highest_version(hf_repo)
+                if latest:
+                    hf_repo = versioned_repo_id(hf_repo, latest)
+
             args.ckpt.parent.mkdir(parents=True, exist_ok=True)
-            print(f"Checkpoint missing locally, downloading from hf://{args.hf_repo}...")
+            print(f"Checkpoint missing locally, downloading from hf://{hf_repo}...", flush=True)
             args.ckpt = Path(
                 hf_hub_download(
-                    repo_id=args.hf_repo,
+                    repo_id=hf_repo,
                     filename=args.ckpt.name,
                     local_dir=str(args.ckpt.parent),
                 )
