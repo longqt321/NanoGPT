@@ -2,6 +2,7 @@ data:
   dataset_name: roneneldan/TinyStories
   tokenizer: gpt2
   data_dir: data/tinystories
+  hf_cache_repo: longqt321/tinystories-gpt2-tokens
   seed: 42
 
 model:
