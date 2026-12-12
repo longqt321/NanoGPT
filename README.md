@@ -62,24 +62,27 @@ Resuming inside the same phase is refused when the dataset fingerprint changes
 ## Benchmarks
 
 ```bash
-python benchmarks/evaluate.py --tasks val --phase phase1_tinystories \
+uv run python -m benchmarks.evaluate --tasks val --phase phase1_tinystories \
   --ckpt checkpoints/phase1_tinystories/best.safetensors
 ```
 
 Reports `val_loss`, `perplexity`, `bits_per_byte` (comparable across tokenizers)
 to `benchmarks/results/<phase>-<ckpt>.json`.
 
-Language benchmarks use EleutherAI's harness with a built-in adapter
-(`install: uv sync --group eval`):
+Language benchmarks use EleutherAI's harness through
+[benchmarks/lm_adapter.py](benchmarks/lm_adapter.py) (`uv sync --group eval`):
 
 ```bash
-lm_eval --model nanogpt --model_args ckpt=checkpoints/phase1_tinystories/best.safetensors,config=config.yaml \
-  --tasks hellaswag,arc_easy,piqa --num_fewshot 0 --batch_size 8
+uv run python -m benchmarks.lm_eval_run --tasks hellaswag,arc_easy,piqa \
+  --ckpt checkpoints/phase1_tinystories/best.safetensors
 ```
 
 Coding benchmarks (`HumanEval`, `MBPP`) execute generated code inside a locked-down
 Docker container (`--network none`, read-only FS, 512MB, 10s timeout):
 
 ```bash
-python benchmarks/evaluate.py --tasks val,humaneval,mbpp --limit 20
+uv run python -m benchmarks.evaluate --tasks val,humaneval,mbpp --limit 20
 ```
+
+Always invoke the benchmark entry points as modules (`python -m`), so that
+`import benchmarks` resolves from the repo root.

@@ -62,7 +62,7 @@ def run_humaneval(model, tok, eot, device, limit: int | None) -> dict[str, Any]:
                 task_id=row["task_id"],
                 prompt=row["prompt"],
                 completion=completion,
-                tests=[row["test"] + f"\ncheck({row['entry_point']})"],
+                tests=[row["test"]],
                 entry_point=row["entry_point"],
             )
         )
@@ -75,9 +75,9 @@ def run_mbpp(model, tok, eot, device, limit: int | None) -> dict[str, Any]:
         ds = ds.select(range(min(limit, len(ds))))
     results = []
     for row in tqdm(ds, desc="MBPP"):
-        prompt = row["text"] + '\n'
+        prompt = f"# {row['prompt']}\n"
         completion = greedy_completion(model, tok, prompt, 256, eot, device)
-        tests = list(row["test_list"])
+        tests = [*row["test_imports"], *row["test_list"]]
         results.append(
             evaluate_task(
                 task_id=str(row["task_id"]),

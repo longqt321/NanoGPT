@@ -18,11 +18,10 @@ class TestResult:
 
 
 def _build_harness(code: str, tests: list[str], entry_point: str | None) -> str:
-    lines = [code, "", ""]
+    lines = [code, ""]
+    lines.extend(tests)
     if entry_point:
-        lines.append(f"_entry = {entry_point}")
-    for test in tests:
-        lines.append(test)
+        lines.append(f"\ncheck({entry_point})")
     return "\n".join(lines)
 
 
