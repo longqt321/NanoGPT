@@ -85,7 +85,8 @@ def versioned_repo_id(repo_id: str, version: int) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Interactive text generation with trained NanoGPT")
     parser.add_argument("--config", type=Path, default=Path("config.yaml"))
-    parser.add_argument("--ckpt", type=Path, default=Path("checkpoints/best.safetensors"))
+    parser.add_argument("--ckpt", type=Path, default=None)
+    parser.add_argument("--phase", type=str, default=None)
     parser.add_argument(
         "--hf-repo",
         type=str,
@@ -97,6 +98,15 @@ def main() -> None:
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top-k", type=int, default=40)
     args = parser.parse_args()
+
+    if args.ckpt is None:
+        cfg_peek = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+        phase = args.phase or str(cfg_peek["train"].get("phase", "phase1"))
+        candidates = [
+            Path(cfg_peek["train"]["checkpoint_dir"]) / phase / "best.safetensors",
+            Path("checkpoints/best.safetensors"),
+        ]
+        args.ckpt = next((p for p in candidates if p.exists()), candidates[0])
 
     if not args.ckpt.exists():
         if args.hf_repo is not None:

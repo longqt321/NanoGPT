@@ -34,3 +34,5 @@ train:
   log_interval: 10
   log_dir: runs
   checkpoint_dir: checkpoints
+  phase: phase1_tinystories
+  save_interval: 500

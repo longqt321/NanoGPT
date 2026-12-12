@@ -21,6 +21,9 @@ dev = [
     "ruff>=0.9",
     "pytest>=8.3",
 ]
+eval = [
+    "lm-eval>=0.4",
+]
 
 [build-system]
 requires = ["setuptools>=61.0"]

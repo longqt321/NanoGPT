@@ -40,3 +40,46 @@ Theo dõi TensorBoard ngay trong Colab:
 %load_ext tensorboard
 %tensorboard --logdir runs
 ```
+
+## Resume & multi-phase training
+
+Checkpoints are self-contained under `checkpoints/<phase>/`:
+
+- `model.safetensors` — weights
+- `optimizer.pt` — AdamW momentum/variance
+- `scaler.pt` — AMP GradScaler state (fp16 only)
+- `trainer_state.json` — step, best val loss, tokens seen, data fingerprint, configs
+
+```bash
+python train.py                      # creates/resumes checkpoints/phase1_tinystories
+python train.py --phase phase2_plus  # new phase: keep weights+optimizer, reset step/LR
+python train.py --no-resume          # train from scratch
+```
+
+Resuming inside the same phase is refused when the dataset fingerprint changes
+(`train.bin`/`val.bin`/tokenizer), so declare a new `train.phase` when you add data.
+
+## Benchmarks
+
+```bash
+python benchmarks/evaluate.py --tasks val --phase phase1_tinystories \
+  --ckpt checkpoints/phase1_tinystories/best.safetensors
+```
+
+Reports `val_loss`, `perplexity`, `bits_per_byte` (comparable across tokenizers)
+to `benchmarks/results/<phase>-<ckpt>.json`.
+
+Language benchmarks use EleutherAI's harness with a built-in adapter
+(`install: uv sync --group eval`):
+
+```bash
+lm_eval --model nanogpt --model_args ckpt=checkpoints/phase1_tinystories/best.safetensors,config=config.yaml \
+  --tasks hellaswag,arc_easy,piqa --num_fewshot 0 --batch_size 8
+```
+
+Coding benchmarks (`HumanEval`, `MBPP`) execute generated code inside a locked-down
+Docker container (`--network none`, read-only FS, 512MB, 10s timeout):
+
+```bash
+python benchmarks/evaluate.py --tasks val,humaneval,mbpp --limit 20
+```
